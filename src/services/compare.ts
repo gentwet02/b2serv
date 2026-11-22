@@ -12,6 +12,7 @@ import {
     summarize,
     type Wld,
 } from '@/services/h2h';
+import { getLeaderboardSize, homMedal } from '@/services/leaderboard';
 import {
     collection,
     isEmptyLoadoutFilter,
@@ -172,6 +173,8 @@ interface MemberTally {
     userId: string;
     name: string | null;
     bestRank: number | null;
+    /** the season of that rank */
+    bestSeason: number | null;
     /** seasons the player was part of the side */
     seasons: number;
     record: Wld;
@@ -186,11 +189,16 @@ async function computeCompare(seasons: CompareSeason[], overlap: boolean, filter
     const members = { a: new Map<string, MemberTally>(), b: new Map<string, MemberTally>() };
 
     /** A player of a side this season (never-met players too, with a 0–0 record). */
-    function join(side: Map<string, MemberTally>, p: { userId: string; rank: number | null; name?: string | undefined }) {
+    function join(
+        side: Map<string, MemberTally>,
+        p: { userId: string; rank: number | null; name?: string | undefined },
+        seasonId: number,
+    ) {
         const entry = side.get(p.userId) ?? {
             userId: p.userId,
             name: nameOfUser(p.userId, p.name),
             bestRank: null,
+            bestSeason: null,
             seasons: 0,
             record: [0, 0, 0] as Wld,
             last: 0,
@@ -198,6 +206,7 @@ async function computeCompare(seasons: CompareSeason[], overlap: boolean, filter
         entry.seasons++;
         if (p.rank !== null && (entry.bestRank === null || p.rank < entry.bestRank)) {
             entry.bestRank = p.rank;
+            entry.bestSeason = seasonId;
         }
         side.set(p.userId, entry);
     }
@@ -205,11 +214,11 @@ async function computeCompare(seasons: CompareSeason[], overlap: boolean, filter
     const perSeason = [];
     for (const season of seasons) {
         const codes = seasonCodes(season, overlap);
-        for (const p of season.a.players ?? []) join(members.a, p);
+        for (const p of season.a.players ?? []) join(members.a, p, season.seasonId);
         for (const p of season.b.players ?? []) {
             // a shared player left to side 1 isn't one of side 2's
             const code = playerCodeOf(p.userId);
-            if (code === undefined || codes.b?.has(code)) join(members.b, p);
+            if (code === undefined || codes.b?.has(code)) join(members.b, p, season.seasonId);
         }
         const row = {
             seasonId: season.seasonId,
@@ -263,6 +272,14 @@ async function computeCompare(seasons: CompareSeason[], overlap: boolean, filter
                 alias: aliasOf(o.userId) ?? null,
                 tag: tagOf(o.userId) ?? null,
                 rank: o.bestRank,
+                /** the medal that rank earns, NK's name, and its season as the game numbers it */
+                medal:
+                    o.bestRank === null || o.bestSeason === null
+                        ? null
+                        : {
+                              name: homMedal(o.bestRank, getLeaderboardSize(o.bestSeason)),
+                              season: o.bestSeason + 1,
+                          },
                 seasons: o.seasons,
                 record: o.record,
                 lastMet: iso(o.last),

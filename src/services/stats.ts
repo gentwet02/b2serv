@@ -69,6 +69,20 @@ export interface StatsRow {
     record: Wld;
 }
 
+/** A map's most played strat: `key` the map, `record` the strat's games there. */
+export interface StatsMapStratRow extends StatsRow {
+    /** a strats table key: "Quincy|…", "Quincy_Cyber|…" or the 3 towers alone */
+    strat: string;
+    /** the focus's games on that map, what the strat's pick rate is out of */
+    total: number;
+}
+
+/** The strats tables' three forms, the map strats tab follows the one shown. */
+const STRAT_FORMS = ['loadouts', 'loadoutVariants', 'trios'] as const;
+type StratForm = (typeof STRAT_FORMS)[number];
+/** map key → strat key → record, per strat form */
+type MapStratTallies = Record<StratForm, Map<string, Map<string, Wld>>>;
+
 const cubeCache = new Map<string, { rows: CubeRow[]; expires: number }>();
 const pending = new Map<string, Promise<CubeRow[]>>();
 
@@ -185,12 +199,51 @@ function rows(map: Map<string, Wld>): StatsRow[] {
         .map(([key, record]) => ({ key, record }))
         .sort((a, b) => gamesOf(b.record) - gamesOf(a.record));
 }
+
+function mapStratTallies(): MapStratTallies {
+    return { loadouts: new Map(), loadoutVariants: new Map(), trios: new Map() };
+}
+
+function tallyMapStrats(
+    tallies: MapStratTallies,
+    map: string,
+    loadout: DecodedLoadout,
+    i: WldIndex,
+    n: number,
+) {
+    for (const form of STRAT_FORMS) {
+        const strats = tallies[form].get(map) ?? new Map<string, Wld>();
+        tally(strats, loadout.keys[form], i, n);
+        tallies[form].set(map, strats);
+    }
+}
+
+/** Each map's most played strat, in every form; the maps most played first. */
+function topMapStrats(tallies: MapStratTallies, totals: Map<string, Wld>) {
+    function top(byMap: Map<string, Map<string, Wld>>): StatsMapStratRow[] {
+        return [...byMap]
+            .flatMap(([key, strats]) => {
+                const [best] = rows(strats);
+                if (!best) return [];
+                const total = gamesOf(totals.get(key) ?? [0, 0, 0]);
+                return [{ key, strat: best.key, record: best.record, total }];
+            })
+            .sort((a, b) => b.total - a.total);
+    }
+    return {
+        loadouts: top(tallies.loadouts),
+        loadoutVariants: top(tallies.loadoutVariants),
+        trios: top(tallies.trios),
+    };
+}
 interface DecodedLoadout {
     base: string;
     hero: string;
     towers: string[];
     /** "Quincy|Alchemist,Druid,Ninja" (towers sorted) */
     key: string;
+    /** its key in each strats table form (`loadouts` is `key`) */
+    keys: Record<StratForm, string>;
     /** its hero / one of its towers is excluded */
     heroOut: boolean;
     towersOut: boolean;
@@ -209,11 +262,14 @@ export async function computeStats(query: StatsQuery) {
             const { hero, towers } = unpackLoadout(code);
             const base = heroBase(hero, known);
             const sorted = [...new Set(towers)].sort();
+            const trio = sorted.join(',');
+            const key = `${base}|${trio}`;
             found = {
                 base,
                 hero,
                 towers: sorted,
-                key: `${base}|${sorted.join(',')}`,
+                key,
+                keys: { loadouts: key, loadoutVariants: `${hero}|${trio}`, trios: trio },
                 heroOut: exHeroes.some((h) => h.base === base && (!h.hero || h.hero === hero)),
                 towersOut: sorted.some((t) => exTowers.includes(t)),
             };
@@ -250,6 +306,9 @@ export async function computeStats(query: StatsQuery) {
     const groupByMap = new Map<string, Wld>(); // base map and split keys
     const byMap = new Map<string, Wld>(); // base map
     const byMapVariant = new Map<string, Wld>(); // split keys
+    // each map's strats, for its most played one (the focus applied, the map filter not)
+    const mapStrats = mapStratTallies(); // base map
+    const mapVariantStrats = mapStratTallies(); // split keys
     const byHero = new Map<string, Wld>();
     const byTower = new Map<string, Wld>();
     const byLoadout = new Map<string, Wld>();
@@ -287,6 +346,8 @@ export async function computeStats(query: StatsQuery) {
             if (heroOk && towersOk) {
                 tally(byMap, mk.base, i, n);
                 tally(byMapVariant, mk.split, i, n);
+                tallyMapStrats(mapStrats, mk.base, loadout, i, n);
+                tallyMapStrats(mapVariantStrats, mk.split, loadout, i, n);
             }
             if (map && (mk.base !== map.base || (map.variant && mk.variant !== map.variant))) {
                 continue;
@@ -308,8 +369,8 @@ export async function computeStats(query: StatsQuery) {
             for (const t of loadout.towers) tally(byTower, t, i, n);
             tally(byLoadout, loadout.key, i, n);
             tally(byVariant, loadout.hero, i, n);
-            tally(byTrio, loadout.towers.join(','), i, n);
-            tally(byLoadoutVariant, `${loadout.hero}|${loadout.towers.join(',')}`, i, n);
+            tally(byTrio, loadout.keys.trios, i, n);
+            tally(byLoadoutVariant, loadout.keys.loadoutVariants, i, n);
             const variants = heroVariants.get(loadout.base) ?? new Map<string, number>();
             add(variants, loadout.hero, n);
             heroVariants.set(loadout.base, variants);
@@ -377,6 +438,10 @@ export async function computeStats(query: StatsQuery) {
             ...r,
             total: gamesOf(groupByMap.get(r.key) ?? [0, 0, 0]),
         })),
+        /** each map's most played strat, in the strats table's three forms */
+        mapStrats: topMapStrats(mapStrats, byMap),
+        /** the same, classic and reversed apart */
+        mapVariantStrats: topMapStrats(mapVariantStrats, byMapVariant),
         options: {
             // the match filters' shape, so the client reuses its hero and tower chips
             heroes: await Promise.all(

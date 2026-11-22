@@ -1,4 +1,5 @@
 import { env } from '@/config/environment';
+import { HOM_MEDAL_DEFAULT, HOM_MEDAL_PLACES, HOM_MEDAL_SHARES } from '@/config/leaderboard';
 import {
     listFinalSeasonIds,
     loadAllStoredLeaderboards,
@@ -78,6 +79,14 @@ function indexRanks(seasonId: number, players: LeaderboardPlayer[]) {
 }
 
 export const getLeaderboardSize = (seasonId: number) => seasonRanks.get(seasonId)?.size ?? null;
+
+/** NK's name of the medal a Hall of Masters rank earns (size unknown: no share medals). */
+export function homMedal(rank: number, size: number | null) {
+    const place = HOM_MEDAL_PLACES.find(([to]) => rank <= to);
+    if (place) return place[1];
+    const share = size ? HOM_MEDAL_SHARES.find(([pct]) => rank <= (size * pct) / 100) : undefined;
+    return share ? share[1] : HOM_MEDAL_DEFAULT;
+}
 
 /** Players ranked `from`–`to` (inclusive) in a season, or null when that leaderboard isn't loaded. */
 export function getRankRange(seasonId: number, from: number, to: number) {
