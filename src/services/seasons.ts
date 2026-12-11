@@ -27,12 +27,14 @@ export function toSeasonId(season: Season): number | null {
     return fromName ? Number(fromName[0]) - 1 : null;
 }
 
-/** Seasons we have data for (matches or a leaderboard). Computed once: they don't change. */
-let storedIds: Promise<Set<number>> | null = null;
 const archivedCache = new Map<number, SeasonInfo>();
 
-function loadStoredIds(): Promise<Set<number>> {
-    storedIds ??= (async () => {
+/**
+ * Seasons we have data for (matches or a leaderboard). Read on every refresh: a season that
+ * starts after boot gets its data then. Empty when the read fails.
+ */
+async function loadStoredIds(): Promise<Set<number>> {
+    try {
         const db = mongoose.connection.db;
         if (!db) throw new Error('database not connected');
         const ids = new Set<number>(await listStoredSeasonIds());
@@ -41,12 +43,10 @@ function loadStoredIds(): Promise<Set<number>> {
             if (match) ids.add(Number(match[1]));
         }
         return ids;
-    })().catch((error) => {
-        storedIds = null;
+    } catch (error) {
         logger.error(`Listing stored seasons failed: ${error}`);
         return new Set<number>();
-    });
-    return storedIds;
+    }
 }
 
 async function archivedSeason(seasonId: number): Promise<SeasonInfo> {
@@ -101,15 +101,20 @@ export async function refreshSeasons() {
         seasons.push({ ...season, seasonId });
     }
 
+    const stored = await loadStoredIds();
     const listed = new Set(seasons.map((s) => s.seasonId));
-    const missing = [...(await loadStoredIds())].filter((id) => !listed.has(id));
+    const missing = [...stored].filter((id) => !listed.has(id));
     try {
         seasons.push(...(await Promise.all(missing.map(archivedSeason))));
     } catch (error) {
         logger.error(`Building archived seasons failed: ${error}`);
     }
 
-    state.seasons = seasons.sort((a, b) => b.seasonId - a.seasonId);
+    // NK lists seasons we have nothing for (since Dec 2026, all of them): they'd be empty options.
+    // A failed read keeps them all rather than leaving only the live one.
+    const kept = stored.size ? seasons.filter((s) => s.live || stored.has(s.seasonId)) : seasons;
+
+    state.seasons = kept.sort((a, b) => b.seasonId - a.seasonId);
     state.live =
         state.seasons.find((s) => s.live) ?? state.seasons.find((s) => !s.archived) ?? null;
     state.lastFetch = new Date();
