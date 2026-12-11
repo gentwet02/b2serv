@@ -70,6 +70,7 @@ export const playerNames: { [key: string]: string } = {
     '9fbc44dedbc0f0f14d448b4d5d7be7729d0218bf9d16d96a': 'MiniMitre',
     '9cb841ded796faac4b16de4d5870b425ce0d18bd9b13dd3a': 'Minus',
     '9fb91f8fde95afa51d138f430d74e024cd521cee9945d86d': 'Minus_alt',
+    '9fba1e88dc9ffda41e4786490922b522c8071db9cc18df3d': 'Minus_old',
     '9fb8158adc90abf31d458e1a0d73ef759a011eba9d448d3c': 'Mister',
     '9fb744d88ac3adf410108f490974b275cd504beecf11da6d': 'Momo',
     '9fbc178a8dc2faa31c46de185826b22198001aba9e128d6d': 'Ninjayas',
