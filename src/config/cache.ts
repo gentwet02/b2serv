@@ -8,7 +8,6 @@ export const MATCH_OPTIONS_TTL_MS = 60_000;
 export const CLANS_LIST_TTL_MS = 5 * 60_000;
 /** The clans' ranking in the live season (one aggregation over its matches). */
 export const CLAN_RANKING_TTL_MS = 15 * 60_000;
-export const LIVE_MATCHES_MAX_CACHED = 2000;
 /** Decoded profile documents, by player code. Small: one entry is a few hundred bytes. */
 export const PROFILES_MAX_CACHED = 5000;
 

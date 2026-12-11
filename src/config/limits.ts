@@ -29,17 +29,3 @@ export const HEAVY_QUERY_MAX_MS = 30_000;
 
 /** "retry-after: 0" comes right as a block ends: still wait a little before going on */
 export const NK_RATE_LIMIT_MIN_PAUSE_MS = 2_000;
-
-// ---------------------------------------------------------------------------
-// Live matches: the only NK request a visitor can cause, see services/liveMatches.ts.
-// ---------------------------------------------------------------------------
-
-/** one NK read per player this often, everyone else gets that copy */
-export const LIVE_PLAYER_FRESH_MS = 10 * 60_000;
-/**
- * NK reads a minute for all visitors together. Small: the crawler reads every HoM player about
- * every 20 min, so a player with no stored match is rare, and these go before everything else.
- */
-export const LIVE_GLOBAL_PER_MINUTE = 5;
-/** at most one new NK read this often per visitor IP */
-export const LIVE_IP_COOLDOWN_MS = 10_000;

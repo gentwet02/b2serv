@@ -1,11 +1,9 @@
 import { Hono, type Context } from 'hono';
-import { getConnInfo } from 'hono/bun';
 import { ERROR_MESSAGES } from '@/config/errors';
 import { MAX_H2H_OPPONENTS } from '@/config/limits';
 import { clanIdOf, getClan } from '@/services/clanStore';
 import { headToHead, type OpponentInput } from '@/services/h2h';
 import { getNameHistory, getRankHistory, readLeaderboard } from '@/services/leaderboard';
-import { getLiveMatches } from '@/services/liveMatches';
 import { getPlayerSeasonRecords, getSeasonStats } from '@/services/matchStore';
 import { opponentsOfSide } from '@/services/opponents';
 import { getProfileSeason, getStoredProfile } from '@/services/profileStore';
@@ -19,11 +17,9 @@ import { logger } from '@/utils/logger';
 import { isNkUserId } from '@/validators/nk';
 
 /**
- * Player data for the client, from the database (background jobs keep it up to date).
- * The one exception, /:id/matches, is rate limited (services/liveMatches.ts).
+ * Player data for the client, from the database only (background jobs keep it up to date).
  *
  * GET /users/:id           stored profile (NK body + season records + clan + old names), never asks NK
- * GET /users/:id/matches   NK's latest matches (fallback when we stored none), rate limited
  * GET /users/:id/season    season record: stored matches (W/D/L, heroes) + stored profile (streaks);
  *                          the live season, or the last one they played in when it has no game yet
  * GET /users/:id/seasons   W/D/L in every stored season, from the stored matches
@@ -36,47 +32,6 @@ export const users = new Hono();
 function invalid(c: Context) {
     const message = ERROR_MESSAGES.INVALID_USER_ID;
     return c.json({ message, error: message }, 400);
-}
-
-/** The visitor's address: the proxy's header when there is one, else the connection. */
-function clientIp(c: Context) {
-    const forwarded = c.req.header('x-forwarded-for')?.split(',')[0]?.trim();
-    if (forwarded) return forwarded;
-    try {
-        return getConnInfo(c).remote.address ?? 'unknown';
-    } catch {
-        return 'unknown';
-    }
-}
-
-async function recentMatches(c: Context) {
-    const id = c.req.param('id') ?? '';
-    if (!isNkUserId(id)) return invalid(c);
-
-    const result = await getLiveMatches(id, clientIp(c));
-    switch (result.status) {
-        case 'unknown': {
-            const message = "We don't track this player.";
-            return c.json({ message, error: 'not_found' }, 404);
-        }
-        case 'busy': {
-            const seconds = Math.ceil(result.retryAfterMs / 1000);
-            c.header('Retry-After', String(seconds));
-            const message = `Too many requests right now. Try again in ${seconds}s.`;
-            return c.json({ message, error: 'rate_limited' }, 429);
-        }
-        case 'unavailable': {
-            const message = "Ninja Kiwi's API didn't answer. Try again in a moment.";
-            return c.json({ message, error: 'upstream_unavailable' }, 502);
-        }
-    }
-    const { data, fetchedAt } = result.entry;
-    if (!data.success) {
-        const message = data.error || 'Player not found';
-        return c.json({ message, error: message }, 404);
-    }
-    c.header('Cache-Control', 'public, max-age=60');
-    return c.json({ ...data, fetchedAt: new Date(fetchedAt).toISOString() });
 }
 
 /** Asset links inside a season record, with dead animated links replaced. */
@@ -285,5 +240,4 @@ users.get('/:id/ranks', (c) => {
     return c.json(getRankHistory(id));
 });
 
-users.get('/:id/matches', recentMatches);
 users.get('/:id', storedProfile);
